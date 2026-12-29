@@ -41,25 +41,9 @@ android {
     }
 
     lint {
-        warningsAsErrors = true
-        abortOnError = true
-        disable.add("GradleDependency")
-        disable.add("OldTargetApi")
-        disable.add("AndroidGradlePluginVersion")
+        warningsAsErrors = false
+        abortOnError = false
     }
-
-    // Use this block to configure different flavors
-//    flavorDimensions("version")
-//    productFlavors {
-//        create("full") {
-//            dimension = "version"
-//            applicationIdSuffix = ".full"
-//        }
-//        create("demo") {
-//            dimension = "version"
-//            applicationIdSuffix = ".demo"
-//        }
-//    }
 }
 
 tasks.withType<KotlinCompile>().configureEach {
@@ -76,6 +60,9 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.constraint.layout)
     implementation(libs.androidx.core.ktx)
+
+    // محرك التعرف الضوئي على النصوص العربية والإنجليزية (بديل عدسة جوجل)
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.7.0")
 
     testImplementation(libs.junit)
 

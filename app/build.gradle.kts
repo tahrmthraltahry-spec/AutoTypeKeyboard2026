@@ -62,7 +62,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
 
     // محرك التعرف الضوئي على النصوص العربية والإنجليزية (بديل عدسة جوجل)
-    implementation("cz.adaptech.tesseract4android:tesseract4android:4.7.0")
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
 
     testImplementation(libs.junit)
 

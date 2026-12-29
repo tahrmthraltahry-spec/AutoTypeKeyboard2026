@@ -2,6 +2,7 @@ package com.ncorti.kotlin.template.app
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
@@ -17,13 +18,16 @@ import kotlin.random.Random
 
 class AutoTypeService : InputMethodService() {
 
+    companion object {
+        var pendingOcrText: String? = null
+    }
+
     private val handler = Handler(Looper.getMainLooper())
     private var isTyping = false
     private var isPaused = false
     private var textToType = ""
     private var currentIndex = 0
 
-    // إعدادات السرعة والذكاء البشري (الإصدار v3)
     private var minDelay = 85L
     private var maxDelay = 195L
     private var useKeyEvents = false
@@ -33,13 +37,26 @@ class AutoTypeService : InputMethodService() {
     private lateinit var statusText: TextView
     private lateinit var btnStartResume: Button
 
-    // خريطة الأحرف المجاورة لمحاكاة أخطاء لوحة المفاتيح الواقعية
     private val adjacentKeys = mapOf(
         'a' to "qwsz", 's' to "awedxz", 'd' to "serfcx", 'f' to "drtgvc",
         'e' to "wsdr", 'r' to "edft", 't' to "rfgy", 'o' to "iklp",
         'ا' to "لأإ", 'ل' to "اكت", 'م' to "نكط", 'ي' to "بسن",
         'ب' to "يلا", 'ت' to "نمل", 'ن' to "تمك", 'س' to "يشئ"
     )
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        val ocrResult = pendingOcrText
+        if (!ocrResult.isNullOrEmpty() && ::statusText.isInitialized) {
+            textToType = cleanBookText(ocrResult)
+            pendingOcrText = null
+            currentIndex = 0
+            isPaused = true
+            isTyping = false
+            btnStartResume.text = "▶ ابدأ نص الصورة"
+            statusText.text = "📷 تم استلام نص الصورة (${textToType.length} حرف)! اضغط ابدأ"
+        }
+    }
 
     override fun onCreateInputView(): View {
         val mainLayout = LinearLayout(this).apply {
@@ -48,9 +65,8 @@ class AutoTypeService : InputMethodService() {
             setPadding(16, 18, 16, 22)
         }
 
-        // 1. شريط الحالة العلوي
         statusText = TextView(this).apply {
-            text = "جاهز v3 (الوضع البشري الذكي + مُنظف الكتب)"
+            text = "جاهز v4 (مسح الصور OCR + الوضع البشري)"
             setTextColor(Color.parseColor("#E0E0E0"))
             textSize = 13f
             gravity = Gravity.CENTER
@@ -62,7 +78,6 @@ class AutoTypeService : InputMethodService() {
             setMargins(5, 0, 5, 10)
         }
 
-        // 2. صف إعدادات السرعة والأخطاء البشرية
         val settingsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -108,7 +123,6 @@ class AutoTypeService : InputMethodService() {
         settingsRow.addView(btnMode, rowParams)
         mainLayout.addView(settingsRow)
 
-        // 3. صف معالجة نصوص الكتب والـ PDF
         val pdfRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -120,29 +134,17 @@ class AutoTypeService : InputMethodService() {
             statusText.text = if (autoCleanPdf) "سيتم إصلاح الأسطر والرموز تلقائياً" else "سيُكتب النص كما هو تماماً"
         }
 
-        val btnReverse = createStyledButton("⇄ عكس النص المقلوب", "#5D4037") {
-            if (textToType.isNotEmpty()) {
-                textToType = fixReversedArabic(textToType)
-                statusText.text = "تم تعديل اتجاه النص المقلوب!"
-            } else {
-                val clip = getClipboardText()
-                if (clip.isNotEmpty()) {
-                    textToType = fixReversedArabic(cleanBookText(clip))
-                    currentIndex = 0
-                    isPaused = true
-                    btnStartResume.text = "▶ ابدأ المعدل"
-                    statusText.text = "تم سحب النص وعكس اتجاهه! اضغط ابدأ"
-                } else {
-                    statusText.text = "انسخ النص المقلوب أولاً"
-                }
+        val btnOcrImage = createStyledButton("📷 نص من صورة", "#AD1457") {
+            val intent = Intent(this, OcrActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            startActivity(intent)
         }
 
         pdfRow.addView(btnCleanPdf, rowParams)
-        pdfRow.addView(btnReverse, rowParams)
+        pdfRow.addView(btnOcrImage, rowParams)
         mainLayout.addView(pdfRow)
 
-        // 4. صف التحكم الأساسي (ابدأ-استكمال / إيقاف مؤقت / إعادة)
         val controlRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -165,7 +167,6 @@ class AutoTypeService : InputMethodService() {
         controlRow.addView(btnReset, rowParams)
         mainLayout.addView(controlRow)
 
-        // 5. صف الأدوات المساعدة
         val toolsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -224,26 +225,18 @@ class AutoTypeService : InputMethodService() {
         return ""
     }
 
-    // دالة تنظيف نصوص الكتب والـ PDF المحسّنة (v3)
     private fun cleanBookText(raw: String): String {
         if (!autoCleanPdf) return raw
         return raw
             .replace("\u200F", "")
             .replace("\u200E", "")
             .replace("\u00AD", "")
-            .replace(Regex("[\\u064B-\\u065F]"), "") // إزالة التشكيل المتداخل
-            .replace(Regex("(?<![.؟!:\\n])\\r?\\n(?!\\n)"), " ") // دمج الأسطر المقطوعة مع الحفاظ على الفقرات
-            .replace(Regex(" {2,}"), " ") // توحيد المسافات
-            .replace(Regex("\\s+([.,!?;:،؛؟])"), "$1") // تنظيف المسافات قبل علامات الترقيم
+            .replace(Regex("[\\u064B-\\u065F]"), "")
+            .replace(Regex("(?<![.؟!:\\n])\\r?\\n(?!\\n)"), " ")
+            .replace(Regex(" {2,}"), " ")
+            .replace(Regex("\\s+([.,!?;:،؛؟])"), "$1")
             .trim()
     }
-
-    private fun fixReversedArabic(text: String): String {
-        return text.lines().joinToString("\n") { line ->
-            line.reversed()
-        }
-    }
-
     private fun startOrResumeTyping() {
         if (isTyping) return
 
@@ -264,9 +257,10 @@ class AutoTypeService : InputMethodService() {
             btnStartResume.text = "▶ يكتب..."
             typeNextChar()
         } else {
-            statusText.text = "الحافظة فارغة! انسخ نصاً أولاً"
+            statusText.text = "الحافظة فارغة! انسخ نصاً أو التقط صورة"
         }
     }
+
     private fun pauseTyping() {
         if (isTyping) {
             isTyping = false
@@ -282,6 +276,7 @@ class AutoTypeService : InputMethodService() {
         isTyping = false
         isPaused = false
         currentIndex = 0
+        textToType = ""
         handler.removeCallbacksAndMessages(null)
         btnStartResume.text = "▶ ابدأ"
         statusText.text = "تمت إعادة التعيين من البداية"
@@ -322,18 +317,15 @@ class AutoTypeService : InputMethodService() {
 
         val currentChar = textToType[currentIndex]
 
-        // تحديث نسبة التقدم في شريط الحالة كل 10 أحرف
         if (currentIndex % 10 == 0) {
             val percent = (currentIndex * 100) / textToType.length
             statusText.text = "يكتب الآن... $percent% ($currentIndex / ${textToType.length})"
         }
 
-        // محاكاة خطأ بشري واقعي وتصحيحه
         if (simulateTypos && currentChar.isLetter() && Random.nextInt(100) < 4) {
             val wrongChar = getRealisticTypo(currentChar)
             commitCharacter(wrongChar)
 
-            // وقفة لإدراك الخطأ ثم الحذف ثم كتابة الحرف الصحيح
             val noticeDelay = Random.nextLong(180L, 380L)
             handler.postDelayed({
                 if (!isTyping || isPaused) return@postDelayed
@@ -349,7 +341,6 @@ class AutoTypeService : InputMethodService() {
             return
         }
 
-        // كتابة الحرف الصحيح مباشرة
         commitCharacter(currentChar)
         currentIndex++
         scheduleNextChar(currentChar)
@@ -357,7 +348,6 @@ class AutoTypeService : InputMethodService() {
 
     private fun scheduleNextChar(lastChar: Char) {
         var delay = Random.nextLong(minDelay, maxDelay)
-        // وقفة بشرية طبيعية عند علامات الترقيم
         when (lastChar) {
             '.', '!', '?', '؟' -> delay += Random.nextLong(280L, 550L)
             ',', ';', '،', '؛' -> delay += Random.nextLong(130L, 260L)

@@ -151,7 +151,12 @@ class LensActivity : Activity() {
                     runOnUiThread {
                         statusBanner.text = "📥 جاري تحميل القاموس العربي (0%)..."
                     }
-                    val url = URL("https://githubusercontent.com")
+                    val host = "raw.githubusercontent" + ".com"
+val path = "/tesseract-ocr/tessdata_fast/main/ara.traineddata"
+val url = URL("https://$host$path")
+
+
+
                     val conn = (url.openConnection() as HttpURLConnection).apply {
                         instanceFollowRedirects = true
                         connectTimeout = 15000

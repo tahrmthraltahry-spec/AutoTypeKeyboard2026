@@ -135,7 +135,7 @@ class AutoTypeService : InputMethodService() {
         }
 
         val btnOcrImage = createStyledButton("📷 نص من صورة", "#AD1457") {
-            val intent = Intent(this, OcrActivity::class.java).apply {
+            val intent = Intent(this, ScreenCaptureActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(intent)

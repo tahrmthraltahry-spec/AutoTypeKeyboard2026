@@ -62,6 +62,7 @@ class OcrActivity : Activity() {
                 val base64Image = "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
 
                 val url = URL("https://ocr.space")
+
                 val conn = url.openConnection() as HttpURLConnection
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("apikey", "helloworld")

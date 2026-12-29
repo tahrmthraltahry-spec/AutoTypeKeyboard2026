@@ -147,13 +147,13 @@ class LensActivity : Activity() {
                 if (!araFile.exists()) {
                     runOnUiThread {
                         statusBanner.text = "📥 جاري تجهيز قاموس اللغة العربية (مرة واحدة فقط)..."
-                    }
-                    URL("https://github.com")
-                        .openStream().use { input ->
-                            FileOutputStream(araFile).use { output ->
-                                input.copyTo(output)
-                            }
+                }
+                URL("https://githubusercontent.com")
+                    .openStream().use { input ->
+                        FileOutputStream(araFile).use { output ->
+                            input.copyTo(output)
                         }
+                    }
                 }
 
                 runOnUiThread {

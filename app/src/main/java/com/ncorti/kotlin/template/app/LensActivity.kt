@@ -235,25 +235,25 @@ val url = URL("https://$host$path")
         }
     }
 
-    inner class LensOverlayView(
+        inner class LensOverlayView(
         context: Context,
         private val bitmap: Bitmap,
         private val boxes: List<WordBox>
     ) : View(context) {
 
         private val boxBorderPaint = Paint().apply {
-            color = Color.argb(110, 255, 255, 255)
+            color = Color.argb(90, 255, 255, 255)
             style = Paint.Style.STROKE
-            strokeWidth = 2f
+            strokeWidth = 1.5f
         }
 
         private val unselectedFillPaint = Paint().apply {
-            color = Color.argb(35, 255, 255, 255)
+            color = Color.argb(30, 255, 255, 255)
             style = Paint.Style.FILL
         }
 
         private val selectedFillPaint = Paint().apply {
-            color = Color.argb(135, 33, 150, 243)
+            color = Color.argb(140, 33, 150, 243)
             style = Paint.Style.FILL
         }
 
@@ -262,6 +262,9 @@ val url = URL("https://$host$path")
         private var offsetX = 0f
         private var offsetY = 0f
         private val destRect = RectF()
+
+        private var anchorIndex = -1
+        private var isDragging = false
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -293,19 +296,56 @@ val url = URL("https://$host$path")
             }
         }
 
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_MOVE) {
-                val imgX = ((event.x - offsetX) / scaleXRatio).toInt()
-                val imgY = ((event.y - offsetY) / scaleYRatio).toInt()
-                var changed = false
-                for (wb in boxes) {
-                    if (wb.rect.contains(imgX, imgY) && !wb.isSelected) {
-                        wb.isSelected = true
-                        changed = true
-                    }
+        private fun findWordIndexAt(x: Float, y: Float): Int {
+            val imgX = ((x - offsetX) / scaleXRatio).toInt()
+            val imgY = ((y - offsetY) / scaleYRatio).toInt()
+            val pad = 14
+            for (i in boxes.indices) {
+                val r = boxes[i].rect
+                if (imgX >= r.left - pad && imgX <= r.right + pad &&
+                    imgY >= r.top - pad && imgY <= r.bottom + pad) {
+                    return i
                 }
-                if (changed) invalidate()
-                return true
+            }
+            return -1
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val idx = findWordIndexAt(event.x, event.y)
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    isDragging = false
+                    if (idx != -1) {
+                        anchorIndex = idx
+                        boxes[idx].isSelected = !boxes[idx].isSelected
+                        invalidate()
+                    } else {
+                        anchorIndex = -1
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (idx != -1) {
+                        if (anchorIndex == -1) {
+                            anchorIndex = idx
+                            boxes[idx].isSelected = true
+                        } else if (idx != anchorIndex) {
+                            isDragging = true
+                            val start = minOf(anchorIndex, idx)
+                            val end = maxOf(anchorIndex, idx)
+                            for (i in start..end) {
+                                boxes[i].isSelected = true
+                            }
+                        }
+                        invalidate()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    anchorIndex = -1
+                    isDragging = false
+                    return true
+                }
             }
             return super.onTouchEvent(event)
         }

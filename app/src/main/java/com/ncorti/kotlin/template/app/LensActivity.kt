@@ -17,6 +17,7 @@ import android.widget.Toast
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
@@ -56,7 +57,6 @@ class LensActivity : Activity() {
             FrameLayout.LayoutParams.MATCH_PARENT
         ))
 
-        // شريط الحالة العلوي
         statusBanner = TextView(this).apply {
             text = "⏳ جاري تحليل الصفحة والتعرف على النصوص..."
             setBackgroundColor(Color.parseColor("#CC181818"))
@@ -71,7 +71,6 @@ class LensActivity : Activity() {
             Gravity.TOP
         ))
 
-        // شريط الأزرار السفلي
         val bottomBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#DD181818"))
@@ -136,7 +135,7 @@ class LensActivity : Activity() {
         setContentView(root)
         runLocalOcr(bitmap)
     }
-       private fun runLocalOcr(bitmap: Bitmap) {
+    private fun runLocalOcr(bitmap: Bitmap) {
         thread {
             try {
                 val tessDir = File(filesDir, "tesseract")
@@ -144,16 +143,47 @@ class LensActivity : Activity() {
                 if (!tessDataDir.exists()) tessDataDir.mkdirs()
 
                 val araFile = File(tessDataDir, "ara.traineddata")
+                if (araFile.exists() && araFile.length() < 500_000L) {
+                    araFile.delete()
+                }
+
                 if (!araFile.exists()) {
                     runOnUiThread {
-                        statusBanner.text = "📥 جاري تجهيز قاموس اللغة العربية (مرة واحدة فقط)..."
-                }
-                URL("https://githubusercontent.com")
-                    .openStream().use { input ->
-                        FileOutputStream(araFile).use { output ->
-                            input.copyTo(output)
+                        statusBanner.text = "📥 جاري تحميل القاموس العربي (0%)..."
+                    }
+                    val url = URL("https://githubusercontent.com")
+                    val conn = (url.openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        connectTimeout = 15000
+                        readTimeout = 30000
+                        setRequestProperty("User-Agent", "AutoTypeKeyboard")
+                    }
+                    conn.connect()
+
+                    val totalSize = conn.contentLength
+                    val tempFile = File(tessDataDir, "ara.traineddata.tmp")
+                    conn.inputStream.use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buffer = ByteArray(8192)
+                            var downloaded = 0L
+                            var lastPercent = -1
+                            var bytesRead: Int
+                            while (input.read(buffer).also { bytesRead = it } != -1) {
+                                output.write(buffer, 0, bytesRead)
+                                downloaded += bytesRead
+                                if (totalSize > 0) {
+                                    val percent = ((downloaded * 100) / totalSize).toInt()
+                                    if (percent != lastPercent && percent % 5 == 0) {
+                                        lastPercent = percent
+                                        runOnUiThread {
+                                            statusBanner.text = "📥 جاري تحميل القاموس العربي ($percent%)..."
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
+                    tempFile.renameTo(araFile)
                 }
 
                 runOnUiThread {
@@ -163,7 +193,6 @@ class LensActivity : Activity() {
                 val tess = TessBaseAPI()
                 tess.init(tessDir.absolutePath, "ara")
                 tess.setImage(bitmap)
-                // الحصول على نص الصفحة لتفعيل محرك التخطيط
                 tess.utF8Text
 
                 val iterator = tess.resultIterator
@@ -195,7 +224,7 @@ class LensActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    statusBanner.text = "⚠️ تأكد من الاتصال بالإنترنت في أول تشغيل لتحميل القاموس العربي"
+                    statusBanner.text = "⚠️ خطأ: ${e.localizedMessage ?: "تأكد من الاتصال بالإنترنت"}"
                 }
             }
         }
@@ -219,7 +248,7 @@ class LensActivity : Activity() {
         }
 
         private val selectedFillPaint = Paint().apply {
-            color = Color.argb(135, 33, 150, 243) // تظليل أزرق مثل عدسة جوجل
+            color = Color.argb(135, 33, 150, 243)
             style = Paint.Style.FILL
         }
 

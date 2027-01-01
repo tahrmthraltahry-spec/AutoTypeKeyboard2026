@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://android.com"
+    xmlns:tools="http://android.com">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -8,9 +8,9 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:label="AutoType Keyboard"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@drawable/hamdeen_logo"
+        android:label="كيبورد حمدين"
+        android:roundIcon="@drawable/hamdeen_logo"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         tools:ignore="AllowBackup">
@@ -41,7 +41,7 @@
 
         <service
             android:name=".AutoTypeService"
-            android:label="AutoType Keyboard"
+            android:label="كيبورد حمدين"
             android:permission="android.permission.BIND_INPUT_METHOD"
             android:exported="true">
             <intent-filter>

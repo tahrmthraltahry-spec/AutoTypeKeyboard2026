@@ -4,16 +4,19 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.abs
 import kotlin.random.Random
 
 class AutoTypeService : InputMethodService() {
@@ -36,6 +39,14 @@ class AutoTypeService : InputMethodService() {
 
     private lateinit var statusText: TextView
     private lateinit var btnStartResume: Button
+    private lateinit var pageAutoType: LinearLayout
+    private lateinit var pageLetters: LinearLayout
+    private lateinit var tabAutoBtn: Button
+    private lateinit var tabLettersBtn: Button
+
+    private var currentPage = 0 // 0 = الكتابة التلقائية, 1 = لوحة الحروف
+    private var keyboardLangMode = 0 // 0 = عربي, 1 = إنجليزي, 2 = أرقام ورموز
+    private var isShiftOn = false
 
     private val adjacentKeys = mapOf(
         'a' to "qwsz", 's' to "awedxz", 'd' to "serfcx", 'f' to "drtgvc",
@@ -46,8 +57,11 @@ class AutoTypeService : InputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        // إعادة فحص التفعيل كلما ظهر الكيبورد
+        setInputView(onCreateInputView())
         val ocrResult = pendingOcrText
         if (!ocrResult.isNullOrEmpty() && ::statusText.isInitialized) {
+            switchPage(0)
             textToType = cleanBookText(ocrResult)
             pendingOcrText = null
             currentIndex = 0
@@ -59,18 +73,115 @@ class AutoTypeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        val mainLayout = LinearLayout(this).apply {
+        // فحص الحماية: إذا لم يكن الجهاز مفعّلاً من المالك، يُقفل الكيبورد تماماً
+        if (!ActivationManager.isActivated(this)) {
+            val lockBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.parseColor("#181818"))
+                gravity = Gravity.CENTER
+                setPadding(32, 48, 32, 48)
+            }
+            val lockMsg = TextView(this).apply {
+                text = "🔒 كيبورد حمدين مقفل على هذا الجهاز\nكود الجهاز: ${ActivationManager.getDeviceCode(this@AutoTypeService)}"
+                setTextColor(Color.parseColor("#FFA726"))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, 20)
+            }
+            val openAppBtn = Button(this).apply {
+                text = "افتح التطبيق لإدخال رمز التفعيل"
+                setBackgroundColor(Color.parseColor("#2E7D32"))
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    val i = Intent(this@AutoTypeService, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(i)
+                }
+            }
+            lockBox.addView(lockMsg)
+            lockBox.addView(openAppBtn)
+            return lockBox
+        }
+
+        val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#181818"))
-            setPadding(16, 18, 16, 22)
+            setPadding(12, 10, 12, 16)
+        }
+
+        // شريط التبديل بالسحب أو اللمس بين الواجهتين
+        var touchStartX = 0f
+        val switcherBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 10)
+            setOnTouchListener { _, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> touchStartX = event.x
+                    MotionEvent.ACTION_UP -> {
+                        val diff = event.x - touchStartX
+                        if (abs(diff) > 60) {
+                            switchPage(if (currentPage == 0) 1 else 0)
+                            return@setOnTouchListener true
+                        }
+                    }
+                }
+                false
+            }
+        }
+
+        val tabParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(4, 0, 4, 0)
+        }
+        tabAutoBtn = createStyledButton("⚡ الكتابة التلقائية (اسحب ⇄)", "#00695C") { switchPage(0) }
+        tabLettersBtn = createStyledButton("⌨ لوحة الحروف (اسحب ⇄)", "#2C2C2C") { switchPage(1) }
+        switcherBar.addView(tabAutoBtn, tabParams)
+        switcherBar.addView(tabLettersBtn, tabParams)
+        rootLayout.addView(switcherBar)
+
+        // بناء الواجهة الأولى (الكتابة التلقائية + OCR)
+        pageAutoType = buildAutoTypePage()
+        rootLayout.addView(pageAutoType)
+
+        // بناء الواجهة الثانية (لوحة الحروف)
+        pageLetters = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        rebuildLettersKeys()
+        rootLayout.addView(pageLetters)
+
+        switchPage(currentPage)
+        return rootLayout
+    }
+
+    private fun switchPage(page: Int) {
+        currentPage = page
+        if (!::pageAutoType.isInitialized || !::pageLetters.isInitialized) return
+        if (page == 0) {
+            pageAutoType.visibility = View.VISIBLE
+            pageLetters.visibility = View.GONE
+            tabAutoBtn.setBackgroundColor(Color.parseColor("#00695C"))
+            tabLettersBtn.setBackgroundColor(Color.parseColor("#2C2C2C"))
+        } else {
+            pageAutoType.visibility = View.GONE
+            pageLetters.visibility = View.VISIBLE
+            tabAutoBtn.setBackgroundColor(Color.parseColor("#2C2C2C"))
+            tabLettersBtn.setBackgroundColor(Color.parseColor("#1565C0"))
+        }
+    }
+    private fun buildAutoTypePage(): LinearLayout {
+        val mainLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
 
         statusText = TextView(this).apply {
-            text = "جاهز v4 (مسح الصور OCR + الوضع البشري)"
+            text = "كيبورد حمدين — جاهز (OCR + الوضع البشري)"
             setTextColor(Color.parseColor("#E0E0E0"))
             textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 14)
+            setPadding(0, 4, 0, 12)
         }
         mainLayout.addView(statusText)
 
@@ -204,11 +315,117 @@ class AutoTypeService : InputMethodService() {
 
         return mainLayout
     }
+    private fun rebuildLettersKeys() {
+        pageLetters.removeAllViews()
+
+        val rows: List<List<String>> = when (keyboardLangMode) {
+            0 -> listOf(
+                listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "د"),
+                listOf("ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط"),
+                listOf("ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ", "ذ")
+            )
+            1 -> {
+                val base = listOf(
+                    listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
+                    listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
+                    listOf("z", "x", "c", "v", "b", "n", "m")
+                )
+                if (isShiftOn) base.map { r -> r.map { it.uppercase() } } else base
+            }
+            else -> listOf(
+                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
+                listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
+                listOf("*", "\"", "'", ":", ";", "!", "?", "،", "؟", ".")
+            )
+        }
+
+        for (rowKeys in rows) {
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val keyParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(2, 3, 2, 3)
+            }
+            for (k in rowKeys) {
+                val keyBtn = Button(this).apply {
+                    text = k
+                    textSize = 15f
+                    isAllCaps = false
+                    setTypeface(null, Typeface.BOLD)
+                    setBackgroundColor(Color.parseColor("#2B2B2B"))
+                    setTextColor(Color.WHITE)
+                    setPadding(0, 18, 0, 18)
+                    minimumWidth = 0
+                    minWidth = 0
+                    setOnClickListener {
+                        currentInputConnection?.commitText(k, 1)
+                        if (keyboardLangMode == 1 && isShiftOn) {
+                            isShiftOn = false
+                            rebuildLettersKeys()
+                        }
+                    }
+                }
+                rowLayout.addView(keyBtn, keyParams)
+            }
+            pageLetters.addView(rowLayout)
+        }
+
+        val bottomRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val smallParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
+            setMargins(3, 5, 3, 2)
+        }
+        val spaceParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 3.2f).apply {
+            setMargins(3, 5, 3, 2)
+        }
+
+        val langLabel = when (keyboardLangMode) {
+            0 -> "EN"
+            1 -> "123"
+            else -> "عربي"
+        }
+        val btnLang = createStyledButton(langLabel, "#37474F") {
+            keyboardLangMode = (keyboardLangMode + 1) % 3
+            rebuildLettersKeys()
+        }
+
+        val btnShiftOrHamza = createStyledButton(if (keyboardLangMode == 1) "⇧" else "أ / إ", "#37474F") {
+            if (keyboardLangMode == 1) {
+                isShiftOn = !isShiftOn
+                rebuildLettersKeys()
+            } else {
+                currentInputConnection?.commitText("أ", 1)
+            }
+        }
+
+        val btnSpace = createStyledButton("مسافة", "#424242") {
+            currentInputConnection?.commitText(" ", 1)
+        }
+
+        val btnDel = createStyledButton("⌫", "#C62828") {
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        }
+
+        val btnReturn = createStyledButton("↵", "#2E7D32") {
+            currentInputConnection?.commitText("\n", 1)
+        }
+
+        bottomRow.addView(btnLang, smallParam)
+        bottomRow.addView(btnShiftOrHamza, smallParam)
+        bottomRow.addView(btnSpace, spaceParam)
+        bottomRow.addView(btnDel, smallParam)
+        bottomRow.addView(btnReturn, smallParam)
+        pageLetters.addView(bottomRow)
+    }
 
     private fun createStyledButton(label: String, colorHex: String, onClick: (View) -> Unit): Button {
         return Button(this).apply {
             text = label
             textSize = 11f
+            isAllCaps = false
             setBackgroundColor(Color.parseColor(colorHex))
             setTextColor(Color.WHITE)
             setPadding(4, 14, 4, 14)
@@ -237,6 +454,7 @@ class AutoTypeService : InputMethodService() {
             .replace(Regex("\\s+([.,!?;:،؛؟])"), "$1")
             .trim()
     }
+
     private fun startOrResumeTyping() {
         if (isTyping) return
 

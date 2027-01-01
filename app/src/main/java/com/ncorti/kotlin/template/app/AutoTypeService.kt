@@ -5,15 +5,18 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
@@ -44,8 +47,8 @@ class AutoTypeService : InputMethodService() {
     private lateinit var tabAutoBtn: Button
     private lateinit var tabLettersBtn: Button
 
-    private var currentPage = 0 // 0 = الكتابة التلقائية, 1 = لوحة الحروف
-    private var keyboardLangMode = 0 // 0 = عربي, 1 = إنجليزي, 2 = أرقام ورموز
+    private var currentPage = 1 // يبدأ بلوحة الحروف Gboard (1) أو الكتابة التلقائية (0)
+    private var keyboardLangMode = 0 // 0 = عربي, 1 = إنجليزي, 2 = رموز ؟123, 3 = إيموجي
     private var isShiftOn = false
 
     private val adjacentKeys = mapOf(
@@ -57,7 +60,6 @@ class AutoTypeService : InputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
-        // إعادة فحص التفعيل كلما ظهر الكيبورد
         setInputView(onCreateInputView())
         val ocrResult = pendingOcrText
         if (!ocrResult.isNullOrEmpty() && ::statusText.isInitialized) {
@@ -73,7 +75,6 @@ class AutoTypeService : InputMethodService() {
     }
 
     override fun onCreateInputView(): View {
-        // فحص الحماية: إذا لم يكن الجهاز مفعّلاً من المالك، يُقفل الكيبورد تماماً
         if (!ActivationManager.isActivated(this)) {
             val lockBox = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -106,22 +107,22 @@ class AutoTypeService : InputMethodService() {
 
         val rootLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#181818"))
-            setPadding(12, 10, 12, 16)
+            setBackgroundColor(Color.parseColor("#388E3C"))
+            setPadding(6, 6, 6, 12)
         }
 
-        // شريط التبديل بالسحب أو اللمس بين الواجهتين
         var touchStartX = 0f
         val switcherBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 10)
+            setBackgroundColor(Color.parseColor("#2E7D32"))
+            setPadding(8, 4, 8, 4)
             setOnTouchListener { _, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> touchStartX = event.x
                     MotionEvent.ACTION_UP -> {
                         val diff = event.x - touchStartX
-                        if (abs(diff) > 60) {
+                        if (abs(diff) > 50) {
                             switchPage(if (currentPage == 0) 1 else 0)
                             return@setOnTouchListener true
                         }
@@ -132,21 +133,21 @@ class AutoTypeService : InputMethodService() {
         }
 
         val tabParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            setMargins(4, 0, 4, 0)
+            setMargins(4, 2, 4, 2)
         }
-        tabAutoBtn = createStyledButton("⚡ الكتابة التلقائية (اسحب ⇄)", "#00695C") { switchPage(0) }
-        tabLettersBtn = createStyledButton("⌨ لوحة الحروف (اسحب ⇄)", "#2C2C2C") { switchPage(1) }
+        tabAutoBtn = createFlatTab("⚡ الكتابة التلقائية (اسحب ⇄)", "#1B5E20") { switchPage(0) }
+        tabLettersBtn = createFlatTab("⌨ لوحة Gboard (اسحب ⇄)", "#4CAF50") { switchPage(1) }
         switcherBar.addView(tabAutoBtn, tabParams)
         switcherBar.addView(tabLettersBtn, tabParams)
         rootLayout.addView(switcherBar)
 
-        // بناء الواجهة الأولى (الكتابة التلقائية + OCR)
         pageAutoType = buildAutoTypePage()
         rootLayout.addView(pageAutoType)
 
-        // بناء الواجهة الثانية (لوحة الحروف)
         pageLetters = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#388E3C"))
+            setPadding(2, 6, 2, 4)
             visibility = View.GONE
         }
         rebuildLettersKeys()
@@ -156,24 +157,47 @@ class AutoTypeService : InputMethodService() {
         return rootLayout
     }
 
+    private fun createFlatTab(label: String, colorHex: String, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            text = label
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = makeRoundedBg(colorHex, 14f)
+            setPadding(4, 6, 4, 6)
+            minimumHeight = 0
+            minHeight = 0
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun makeRoundedBg(colorHex: String, radiusDp: Float = 18f): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(Color.parseColor(colorHex))
+            cornerRadius = radiusDp
+        }
+    }
+
     private fun switchPage(page: Int) {
         currentPage = page
         if (!::pageAutoType.isInitialized || !::pageLetters.isInitialized) return
         if (page == 0) {
             pageAutoType.visibility = View.VISIBLE
             pageLetters.visibility = View.GONE
-            tabAutoBtn.setBackgroundColor(Color.parseColor("#00695C"))
-            tabLettersBtn.setBackgroundColor(Color.parseColor("#2C2C2C"))
+            tabAutoBtn.background = makeRoundedBg("#4CAF50", 14f)
+            tabLettersBtn.background = makeRoundedBg("#1B5E20", 14f)
         } else {
             pageAutoType.visibility = View.GONE
             pageLetters.visibility = View.VISIBLE
-            tabAutoBtn.setBackgroundColor(Color.parseColor("#2C2C2C"))
-            tabLettersBtn.setBackgroundColor(Color.parseColor("#1565C0"))
+            tabAutoBtn.background = makeRoundedBg("#1B5E20", 14f)
+            tabLettersBtn.background = makeRoundedBg("#4CAF50", 14f)
         }
     }
     private fun buildAutoTypePage(): LinearLayout {
         val mainLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#181818"))
+            setPadding(12, 12, 12, 14)
         }
 
         statusText = TextView(this).apply {
@@ -315,109 +339,251 @@ class AutoTypeService : InputMethodService() {
 
         return mainLayout
     }
+    private fun createGboardKey(
+        mainChar: String,
+        subChar: String = "",
+        bgColor: String = "#66BB6A",
+        textSizeSp: Float = 19f,
+        onLongAction: (() -> Unit)? = null,
+        onClickAction: () -> Unit
+    ): FrameLayout {
+        val box = FrameLayout(this).apply {
+            background = makeRoundedBg(bgColor, 18f)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onClickAction()
+            }
+            if (onLongAction != null || subChar.isNotEmpty()) {
+                setOnLongClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    if (onLongAction != null) {
+                        onLongAction()
+                    } else if (subChar.isNotEmpty()) {
+                        currentInputConnection?.commitText(subChar, 1)
+                    }
+                    true
+                }
+            }
+        }
+
+        val mainTv = TextView(this).apply {
+            text = mainChar
+            textSize = textSizeSp
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, 18, 0, 18)
+        }
+        box.addView(mainTv, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        ))
+
+        if (subChar.isNotEmpty()) {
+            val subTv = TextView(this).apply {
+                text = subChar
+                textSize = 9.5f
+                setTextColor(Color.parseColor("#E8F5E9"))
+                setPadding(6, 2, 6, 0)
+            }
+            box.addView(subTv, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ))
+        }
+        return box
+    }
+
     private fun rebuildLettersKeys() {
         pageLetters.removeAllViews()
 
-        val rows: List<List<String>> = when (keyboardLangMode) {
-            0 -> listOf(
-                listOf("ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "د"),
-                listOf("ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط"),
-                listOf("ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ", "ذ")
-            )
-            1 -> {
-                val base = listOf(
-                    listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"),
-                    listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
-                    listOf("z", "x", "c", "v", "b", "n", "m")
-                )
-                if (isShiftOn) base.map { r -> r.map { it.uppercase() } } else base
-            }
-            else -> listOf(
-                listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
-                listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
-                listOf("*", "\"", "'", ":", ";", "!", "?", "،", "؟", ".")
-            )
+        val numRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
+        val numParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(3, 3, 3, 4)
+        }
+        for (n in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) {
+            numRow.addView(createGboardKey(n, "", "#66BB6A", 17f) {
+                currentInputConnection?.commitText(n, 1)
+            }, numParams)
+        }
+        pageLetters.addView(numRow)
 
-        for (rowKeys in rows) {
-            val rowLayout = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
+        if (keyboardLangMode == 0) {
+            val r1 = listOf(
+                "ض" to "%", "ص" to "×", "ث" to "÷", "ق" to "=", "ف" to "]",
+                "غ" to "[", "ع" to "}", "ه" to "{", "خ" to "؛", "ح" to "،", "ج" to "ـ"
+            )
+            val r2 = listOf(
+                "ش" to "ّ", "س" to "@", "ي" to "#", "ب" to "$", "ل" to "&",
+                "ا" to "أ", "ت" to "+", "ن" to "-", "م" to "(", "ك" to ")", "ط" to "«"
+            )
+            val r3 = listOf(
+                "ذ" to "ً", "ء" to "*", "ؤ" to "\"", "ر" to "'", "ى" to ":",
+                "ة" to "!", "و" to "؟", "ز" to "؛", "ظ" to "،", "د" to "»"
+            )
+
+            for ((rowIdx, rowList) in listOf(r1, r2, r3).withIndex()) {
+                val rowLayout = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                val kParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(3, 4, 3, 4)
+                }
+                for ((ch, sub) in rowList) {
+                    rowLayout.addView(createGboardKey(ch, sub, "#66BB6A", 18.5f) {
+                        currentInputConnection?.commitText(ch, 1)
+                    }, kParam)
+                }
+                if (rowIdx == 2) {
+                    val delParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f).apply {
+                        setMargins(3, 4, 3, 4)
+                    }
+                    rowLayout.addView(createGboardKey("⌫", "", "#4CAF50", 18f,
+                        onLongAction = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) },
+                        onClickAction = { sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL) }
+                    ), delParam)
+                }
+                pageLetters.addView(rowLayout)
             }
-            val keyParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                setMargins(2, 3, 2, 3)
-            }
-            for (k in rowKeys) {
-                val keyBtn = Button(this).apply {
-                    text = k
-                    textSize = 15f
-                    isAllCaps = false
-                    setTypeface(null, Typeface.BOLD)
-                    setBackgroundColor(Color.parseColor("#2B2B2B"))
-                    setTextColor(Color.WHITE)
-                    setPadding(0, 18, 0, 18)
-                    minimumWidth = 0
-                    minWidth = 0
-                    setOnClickListener {
-                        currentInputConnection?.commitText(k, 1)
-                        if (keyboardLangMode == 1 && isShiftOn) {
+        } else if (keyboardLangMode == 1) {
+            val enRows = listOf(
+                listOf("q" to "1", "w" to "2", "e" to "3", "r" to "4", "t" to "5", "y" to "6", "u" to "7", "i" to "8", "o" to "9", "p" to "0"),
+                listOf("a" to "@", "s" to "#", "d" to "$", "f" to "_", "g" to "&", "h" to "-", "j" to "+", "k" to "(", "l" to ")"),
+                listOf("z" to "*", "x" to "\"", "c" to "'", "v" to ":", "b" to ";", "n" to "!", "m" to "?")
+            )
+            for ((idx, r) in enRows.withIndex()) {
+                val rowLayout = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                if (idx == 2) {
+                    val shiftParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f).apply {
+                        setMargins(3, 4, 3, 4)
+                    }
+                    rowLayout.addView(createGboardKey(if (isShiftOn) "⬆" else "⇧", "", "#4CAF50", 18f) {
+                        isShiftOn = !isShiftOn
+                        rebuildLettersKeys()
+                    }, shiftParam)
+                }
+                val kParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(3, 4, 3, 4)
+                }
+                for ((ch, sub) in r) {
+                    val shown = if (isShiftOn) ch.uppercase() else ch
+                    rowLayout.addView(createGboardKey(shown, sub, "#66BB6A", 18.5f) {
+                        currentInputConnection?.commitText(shown, 1)
+                        if (isShiftOn) {
                             isShiftOn = false
                             rebuildLettersKeys()
                         }
-                    }
+                    }, kParam)
                 }
-                rowLayout.addView(keyBtn, keyParams)
+                if (idx == 2) {
+                    val delParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f).apply {
+                        setMargins(3, 4, 3, 4)
+                    }
+                    rowLayout.addView(createGboardKey("⌫", "", "#4CAF50", 18f) {
+                        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                    }, delParam)
+                }
+                pageLetters.addView(rowLayout)
             }
-            pageLetters.addView(rowLayout)
+        } else if (keyboardLangMode == 2) {
+            val symRows = listOf(
+                listOf("@", "#", "$", "_", "&", "-", "+", "(", ")", "/"),
+                listOf("*", "\"", "'", ":", ";", "!", "?", "،", "؟", "\\"),
+                listOf("~", "`", "|", "•", "√", "π", "÷", "×", "§", "Δ")
+            )
+            for ((idx, r) in symRows.withIndex()) {
+                val rowLayout = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                val kParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(3, 4, 3, 4)
+                }
+                for (s in r) {
+                    rowLayout.addView(createGboardKey(s, "", "#66BB6A", 18f) {
+                        currentInputConnection?.commitText(s, 1)
+                    }, kParam)
+                }
+                if (idx == 2) {
+                    val delParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f).apply {
+                        setMargins(3, 4, 3, 4)
+                    }
+                    rowLayout.addView(createGboardKey("⌫", "", "#4CAF50", 18f) {
+                        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                    }, delParam)
+                }
+                pageLetters.addView(rowLayout)
+            }
+        } else {
+            val emojiRows = listOf(
+                listOf("😀", "😂", "🥰", "😍", "😊", "🙏", "👍", "❤️", "🌹", "✨"),
+                listOf("😭", "😅", "🤔", "😎", "🥳", "🤝", "👏", "🔥", "💯", "🎉"),
+                listOf("🤲", "🌙", "⭐", "☀️", "📌", "✅", "❌", "⚠️", "📷", "⌨️")
+            )
+            for (r in emojiRows) {
+                val rowLayout = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                val kParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(3, 4, 3, 4)
+                }
+                for (em in r) {
+                    rowLayout.addView(createGboardKey(em, "", "#66BB6A", 19f) {
+                        currentInputConnection?.commitText(em, 1)
+                    }, kParam)
+                }
+                pageLetters.addView(rowLayout)
+            }
         }
-
         val bottomRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val smallParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f).apply {
-            setMargins(3, 5, 3, 2)
-        }
-        val spaceParam = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 3.2f).apply {
-            setMargins(3, 5, 3, 2)
-        }
+        val pSym = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f).apply { setMargins(3, 5, 3, 2) }
+        val pIcon = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f).apply { setMargins(3, 5, 3, 2) }
+        val pSpace = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 3.8f).apply { setMargins(3, 5, 3, 2) }
+        val pEnter = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f).apply { setMargins(3, 5, 3, 2) }
 
-        val langLabel = when (keyboardLangMode) {
-            0 -> "EN"
-            1 -> "123"
-            else -> "عربي"
-        }
-        val btnLang = createStyledButton(langLabel, "#37474F") {
-            keyboardLangMode = (keyboardLangMode + 1) % 3
+        val symBtnLabel = if (keyboardLangMode == 2) "أبج" else "؟123"
+        bottomRow.addView(createGboardKey(symBtnLabel, "", "#4CAF50", 14f) {
+            keyboardLangMode = if (keyboardLangMode == 2) 0 else 2
             rebuildLettersKeys()
-        }
+        }, pSym)
 
-        val btnShiftOrHamza = createStyledButton(if (keyboardLangMode == 1) "⇧" else "أ / إ", "#37474F") {
-            if (keyboardLangMode == 1) {
-                isShiftOn = !isShiftOn
-                rebuildLettersKeys()
-            } else {
-                currentInputConnection?.commitText("أ", 1)
-            }
-        }
+        bottomRow.addView(createGboardKey("☺", "", "#4CAF50", 16f) {
+            keyboardLangMode = if (keyboardLangMode == 3) 0 else 3
+            rebuildLettersKeys()
+        }, pIcon)
 
-        val btnSpace = createStyledButton("مسافة", "#424242") {
+        bottomRow.addView(createGboardKey("🌐", "", "#4CAF50", 16f) {
+            keyboardLangMode = if (keyboardLangMode == 1) 0 else 1
+            rebuildLettersKeys()
+        }, pIcon)
+
+        val spaceTitle = if (keyboardLangMode == 1) "English" else "العربية"
+        bottomRow.addView(createGboardKey(spaceTitle, "", "#66BB6A", 14f) {
             currentInputConnection?.commitText(" ", 1)
-        }
+        }, pSpace)
 
-        val btnDel = createStyledButton("⌫", "#C62828") {
-            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-        }
+        bottomRow.addView(createGboardKey(".", "،", "#4CAF50", 18f) {
+            currentInputConnection?.commitText(".", 1)
+        }, pIcon)
 
-        val btnReturn = createStyledButton("↵", "#2E7D32") {
+        bottomRow.addView(createGboardKey("↵", "", "#1B5E20", 18f) {
             currentInputConnection?.commitText("\n", 1)
-        }
+        }, pEnter)
 
-        bottomRow.addView(btnLang, smallParam)
-        bottomRow.addView(btnShiftOrHamza, smallParam)
-        bottomRow.addView(btnSpace, spaceParam)
-        bottomRow.addView(btnDel, smallParam)
-        bottomRow.addView(btnReturn, smallParam)
         pageLetters.addView(bottomRow)
     }
 

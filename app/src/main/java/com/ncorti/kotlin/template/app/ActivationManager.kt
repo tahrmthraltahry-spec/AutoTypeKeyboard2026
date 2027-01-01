@@ -9,9 +9,7 @@ object ActivationManager {
 
     private const val PREFS_NAME = "hamdeen_kbd_security"
     private const val KEY_SAVED_CODE = "activation_code"
-    // مفتاح التشفير السري الخاص بك (لا تشاركه مع أحد)
     private const val SECRET_SALT = "HAMDEEN_2026_YEMEN_PRIVATE_KEY_#991"
-    // الرمز السري لفتح شاشة توليد الأكواد لك أنت عند الضغط 7 مرات على صورتك
     const val OWNER_MASTER_PIN = "77002026"
 
     @SuppressLint("HardwareIds")
